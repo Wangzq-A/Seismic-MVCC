@@ -1,3 +1,38 @@
+# Seismic-MVCC
+
+**Open-source multi-view representation learning for unsupervised seismic facies analysis.**
+
+Seismic-MVCC is a PyTorch framework for learning seismic facies representations with little or no dense annotation. It is designed to make seismic interpretation research more reproducible and accessible, particularly in settings where labeled seismic data are expensive, scarce, or proprietary.
+
+The framework combines multi-view contrastive learning, deep embedded clustering, lightweight StarBlocks, and global-local state-space modeling to capture both local geological structures and long-range stratigraphic dependencies.
+
+## Why Seismic-MVCC?
+
+Seismic interpretation presents a difficult open-source machine-learning problem: seismic volumes are large, dense annotations require domain experts, and many industrial datasets and workflows are proprietary.
+
+Seismic-MVCC aims to provide a reproducible open implementation for researchers working on:
+
+* unsupervised seismic facies analysis;
+* representation learning for seismic data;
+* annotation-efficient geological interpretation;
+* multi-view and contrastive learning;
+* state-space models for scientific imaging;
+* reproducible benchmarking of seismic ML methods.
+
+## Core Components
+
+* **Multi-View Contrastive Clustering (MVCC)** — learns consistent seismic representations from multiple transformed views.
+* **StarBlock Feature Extraction** — lightweight local geological feature modeling.
+* **GLSS2D** — global-local state-space modeling for long-range stratigraphic dependencies.
+* **Deep Embedded Clustering (DEC)** — progressively aligns learned features with facies clusters.
+* **End-to-End Training** — representation learning and clustering are optimized within a unified pipeline.
+* **Full-Section Inference** — produces full seismic facies maps and visualization results.
+
+## Project Goal
+
+Our longer-term goal is to turn Seismic-MVCC from a research implementation into a reusable open-source toolkit for seismic representation learning, including reproducible experiments, standardized evaluation, tests, documentation, benchmark configurations, and extensible training/inference interfaces.
+
+
 # An End-to-End Multi-View Unsupervised Contrastive Learning Framework for Seismic Facies Analysis
 
 ## 📖 Overview
