@@ -1,49 +1,58 @@
-# An End-to-End Multi-View Unsupervised Contrastive Learning Framework for Seismic Facies Analysis
+# An End-to-End Multi-View Contrastive Clustering Framework for Unsupervised Seismic Facies Analysis
 
-## 📖 Overview
+## Overview
 
-Unsupervised seismic facies analysis efficiently characterizes lateral reservoir distributions without the need for extensive annotations. However, existing methods often lack physically-informed architectures, resulting in inadequate reservoir representation and struggling to finely delineate complex sedimentary boundaries.
+This directory contains the PyTorch source code for the **Multi-View Contrastive Clustering (MVCC)** framework for unsupervised 3D seismic facies analysis.
 
-To address this, we propose an end-to-end unsupervised Multi-View Contrastive Clustering (MVCC) framework. Driven by the massive data volumes typical of seismic exploration, our designed feature extractor synergizes **lightweight StarBlocks** with a **Global-Local State Space module (GLSS2D)** to model long-range stratigraphic dependencies. Ultimately, by integrating spatial translation contrastive learning and Deep Embedded Clustering (DEC), the framework achieves the progressive alignment of the feature space and classification boundaries.
+The pipeline integrates:
+1. Multi-view orthogonal slicing along inline, crossline, and time axes ($5$ adjacent slices per view, $32 \times 32$ patches, $10$ seismic attributes).
+2. Correlation-Aware Attribute Masking (CAM) with a learnable attribute correlation matrix.
+3. Dual-stage feature extraction using SE-weighted depthwise separable convolutions, StarBlocks, anisotropic Gaussian spatial attention, and Global-Local 2D Selective Scan (GLSS2D) modules.
+4. Cross-view Transformer fusion and two-stage training (contrastive pre-training with False-Negative Cancellation followed by end-to-end joint contrastive and Deep Embedded Clustering optimization).
 
-![模型图](https://github.com/Wangzq-A/Seismic-MVCC/blob/main/model2.png)
-![encoder](https://github.com/Wangzq-A/Seismic-MVCC/blob/main/encoder.png)
-## 🗂️ Repository Structure
+![MVCC Architecture](../model2.png)
 
+![Dual-Stage Encoder](../encoder.png)
+
+## Directory Structure
+
+```text
+Seismic-EtE-main/
+├── data/                         # Raw 3D seismic attribute .dat volumes (10 files)
+└── mainCode/
+    ├── Predata/
+    │   └── Predata.py            # Generates axis-sliced memory-mapped .dat files
+    └── Model/
+        ├── model.py              # Core MVCC network (CAM, StarBlock, GLSS2D, Transformer fusion, DEC head)
+        ├── PreTrain.py           # Stage 1: Contrastive pre-training (50 epochs)
+        ├── EteTrain.py           # Stage 2: End-to-end joint contrastive & DEC training (50 epochs)
+        └── plot.py               # Full-section inference and seismic facies overlay visualization
 ```
-├── model.py      # Core network architectures (SeismicStarViT, GLSS2D, CAM, etc.)
-├── train.py      # Data loading, Contrastive + DEC joint training engine
-├── plot.py       # Full-map inference and facies overlay visualization
-└── README.md     # Project documentation
-```
 
+## Installation
 
+```bash
+pip install torch torchvision numpy scipy matplotlib tqdm kmeans-pytorch
 
-## ⚙️ Installation & Dependencies
-
-Ensure you have Python 3.12+ and PyTorch 2.8+ installed.
-
-```
-# Core dependencies
-pip install torch torchvision numpy scipy matplotlib tqdm
-
-# (Recommended) Install Mamba for fast State Space Modeling
-# If not installed, the code will automatically fallback to a standard PyTorch implementation (slower).
+# Optional GPU acceleration for GLSS2D (falls back to pure PyTorch if omitted)
 pip install causal-conv1d>=1.2.0
 pip install mamba-ssm
 ```
 
-🚀 Usage
-Run in order
-```
-python Seismic-EtE-main/mainCode/Model/Predata.py
-```
-```
-python Seismic-EtE-main/mainCode/Model/Pretrain.py
-```
-```
-python Seismic-EtE-main/mainCode/Model/Etetrain.py
-```
-```
-python Seismic-EtE-main/mainCode/Model/plot.py
+## Usage
+
+```bash
+# Step 1: Slice 3D attribute volumes along inline, crossline, and time axes
+cd mainCode/Predata
+python Predata.py
+
+# Step 2: Contrastive pre-training (50 epochs)
+cd ../Model
+python PreTrain.py
+
+# Step 3: End-to-end joint contrastive + DEC clustering (50 epochs)
+python EteTrain.py
+
+# Step 4: Full-map inference and visualization
+python plot.py
 ```

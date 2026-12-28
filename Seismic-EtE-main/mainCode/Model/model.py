@@ -1,10 +1,6 @@
-# -*-codeing = utf-8 -*-
-# @Author: wzq
-# @Description:
-# @FileName：
 # -*- coding: utf-8 -*-
-# Time : 2026/3/24
-# Description: Core Architecture of SeismicStarSSM: End-to-End Deep Clustering Edition
+# @Author: wzq
+# Description: Core Architecture of Seismic-MVCC (End-to-End Multi-View Contrastive Clustering)
 
 import math
 import random
@@ -16,7 +12,36 @@ try:
     from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
 except ImportError:
     selective_scan_fn = None
-    print("Warning: mamba_ssm not found. Using standard PyTorch fallback for SS2D (Slow, for debugging only).")
+    print("Warning: mamba_ssm not found. Using standard PyTorch fallback for SS2D (slower, for CPU/debugging).")
+
+
+def selective_scan_pytorch_fallback(u, delta, A, B, C, D):
+    """Pure PyTorch fallback for selective scan when mamba_ssm is unavailable."""
+    orig_dtype = u.dtype
+    u = u.float()
+    delta = delta.float()
+    A = A.float()
+    B = B.float()
+    C = C.float()
+    D = D.float()
+
+    batch, dim, d_state = u.shape[0], A.shape[0], A.shape[1]
+    seq_len = u.shape[2]
+
+    deltaA = torch.exp(torch.einsum('bdl,dn->bdln', delta, A))
+    deltaB_u = torch.einsum('bdl,bnl,bdl->bdln', delta, B, u)
+
+    x = torch.zeros((batch, dim, d_state), device=u.device, dtype=torch.float32)
+    ys = []
+
+    for i in range(seq_len):
+        x = deltaA[:, :, i, :] * x + deltaB_u[:, :, i, :]
+        y = torch.einsum('bdn,bn->bd', x, C[:, :, i])
+        ys.append(y)
+
+    y = torch.stack(ys, dim=2)
+    y = y + u * D.unsqueeze(-1)
+    return y.to(orig_dtype)
 
 class GaussianAttention2D(nn.Module):
     def __init__(self, height=32, width=32, sigma_h=None, sigma_w=None):
@@ -118,12 +143,6 @@ class StarBlock(nn.Module):
         return self.g(x) + residual
 
 
-try:
-    from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
-except ImportError:
-    selective_scan_fn = None
-    print("Warning: mamba_ssm not found. Using standard PyTorch fallback for SS2D (Slow, for debugging only).")
-
 class GLSS2D(nn.Module):
     """
     Introduction of the Global-Local Fusion Module in Mamba SS2D (4-Directional Selective Scanning)
@@ -212,10 +231,14 @@ class GLSS2D(nn.Module):
             D_i = self.Ds[i]  # (dim,)
 
 
-            y_i = selective_scan_fn(
+            if selective_scan_fn is not None:
+                y_i = selective_scan_fn(
                     x_i, dt_i, A_i, B_i, C_i, D_i, z=None,
                     delta_bias=None, delta_softplus=True, return_last_state=False
                 )
+            else:
+                dt_i_softplus = F.softplus(dt_i)
+                y_i = selective_scan_pytorch_fallback(x_i, dt_i_softplus, A_i, B_i, C_i, D_i)
 
             ys.append(y_i)
 
@@ -235,8 +258,9 @@ class GLSS2D(nn.Module):
 
 # --------------------------- 4. Main Model ---------------------------
 class SeismicMVCC_Pretrain(nn.Module):
-    def __init__(self, embed_dim=128, num_attributes=10, num_slices=5):
+    def __init__(self, embed_dim=128, num_attributes=10, num_slices=5, num_clusters=None):
         super().__init__()
+        self.num_clusters = num_clusters
 
         self.slice_fusion = nn.Sequential(
             nn.Conv2d(num_attributes * num_slices, num_attributes, 3, padding=1, groups=num_attributes, bias=False),
@@ -264,6 +288,16 @@ class SeismicMVCC_Pretrain(nn.Module):
         self.norm = nn.LayerNorm(embed_dim)
 
         self.projector = nn.Sequential(nn.Linear(embed_dim, 128), nn.ReLU(), nn.Linear(128, 64))
+
+        if num_clusters is not None:
+            self.cluster_centers = nn.Parameter(torch.Tensor(num_clusters, 64))
+            nn.init.xavier_normal_(self.cluster_centers.data)
+            self.alpha = 1.0
+            self.cluster_temp = 0.1
+        else:
+            self.cluster_centers = None
+            self.alpha = 1.0
+            self.cluster_temp = 0.1
 
     def random_shift(self, x, max_shift=2):
         if max_shift == 0: return x
@@ -315,9 +349,26 @@ class SeismicMVCC_Pretrain(nn.Module):
             return features, importance, corr_mat
         return features
 
+    def get_soft_assignment(self, z):
+        """Compute Student's t-distribution soft cluster assignment probabilities q."""
+        if self.cluster_centers is None:
+            raise RuntimeError("Cluster head is not initialized. Pass num_clusters when instantiating the model.")
+        centers = F.normalize(self.cluster_centers, p=2, dim=1)
+        dist = torch.sum(torch.pow(z.unsqueeze(1) - centers, 2), dim=2)
+        dist = dist / self.cluster_temp
+        q = 1.0 / (1.0 + dist / self.alpha)
+        q = q.pow((self.alpha + 1.0) / 2.0)
+        q = (q.t() / torch.sum(q, dim=1)).t()
+        return q
+
     def forward(self, x_i, x_t, x_c):
-        f1 = self.forward_features(x_i, x_c, x_t, apply_aug=True)
+        f1 = self.forward_features(x_i, x_c, x_t, apply_aug=self.training)
         z1 = F.normalize(self.projector(f1), p=2, dim=1)
+
+        if not self.training:
+            if self.num_clusters is not None:
+                return self.get_soft_assignment(z1)
+            return z1
 
         x_i_shift = self.random_shift(x_i, max_shift=2)
         x_t_shift = self.random_shift(x_t, max_shift=2)
@@ -326,4 +377,11 @@ class SeismicMVCC_Pretrain(nn.Module):
         f2 = self.forward_features(x_i_shift, x_c_shift, x_t_shift, apply_aug=True)
         z2 = F.normalize(self.projector(f2), p=2, dim=1)
 
+        if self.num_clusters is not None:
+            q1 = self.get_soft_assignment(z1)
+            return z1, z2, q1
+
         return z1, z2
+
+
+SeismicMVCC = SeismicMVCC_Pretrain

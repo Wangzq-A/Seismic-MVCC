@@ -19,7 +19,6 @@ from torch import optim
 from torch.utils.data import Dataset, DataLoader
 from tqdm import tqdm
 from torch.cuda.amp import autocast, GradScaler
-from kmeans_pytorch import kmeans as Kmeans_torch
 
 from model import SeismicMVCC_Pretrain
 
@@ -151,8 +150,9 @@ class ContrastiveLoss(nn.Module):
         return self.criterion(similarity_matrix, labels)
 
 
-def train_contrastive(model, dataloader, epochs=50, device='cuda'):
-    setup_logger("/root/autodl-tmp/logs_production")
+def train_contrastive(model, dataloader, epochs=50, device='cuda', save_dir="./checkpoints"):
+    setup_logger("./logs")
+    os.makedirs(save_dir, exist_ok=True)
     model.train()
     optimizer = optim.AdamW(model.parameters(), lr=3e-4, weight_decay=1e-4)
     scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
@@ -201,7 +201,7 @@ def train_contrastive(model, dataloader, epochs=50, device='cuda'):
         log(f"Epoch {epoch} Completed. Avg Loss: {epoch_loss / len(dataloader):.5f}")
 
         if epoch % 10 == 0:
-            torch.save(model.state_dict(), f"/root/autodl-tmp/model_epoch_SM{epoch}.pth")
+            torch.save(model.state_dict(), os.path.join(save_dir, f"model_epoch_SM{epoch}.pth"))
 
     return model
 
@@ -209,9 +209,11 @@ def train_contrastive(model, dataloader, epochs=50, device='cuda'):
 # --------------------------- Main---------------------------
 def main():
     config = {
-        "data_root": "../model_Predata/combined_3d_by_axis",
+        "data_root": "../Predata/combined_3d_by_axis",
+        "save_dir": "./checkpoints",
         "batch_size": 256,
-        "epochs": 30, "seed": 42,
+        "epochs": 50,
+        "seed": 42,
         "train_interval": 4
     }
 
@@ -224,9 +226,10 @@ def main():
     train_dl = DataLoader(train_ds, batch_size=config["batch_size"], shuffle=True, num_workers=10, pin_memory=True)
 
     model = SeismicMVCC_Pretrain(embed_dim=128).to(device)
-    model = train_contrastive(model, train_dl, epochs=config["epochs"], device=device)
-    torch.save(model.state_dict(), "/root/autodl-tmp/model_SM_2.pth")
-    print(">>> Phase 1 Completed. Model saved to /root/autodl-tmp/model_SM_2.pth")
+    model = train_contrastive(model, train_dl, epochs=config["epochs"], device=device, save_dir=config["save_dir"])
+    save_path = os.path.join(config["save_dir"], "model_SM_2.pth")
+    torch.save(model.state_dict(), save_path)
+    print(f">>> Phase 1 Completed. Model saved to {save_path}")
 
 
 if __name__ == "__main__":
