@@ -172,8 +172,9 @@ class ClusterLoss(nn.Module):
 
 
 # =========================== 4. Training Engine ===========================
-def train_end_to_end(model, dataloader, epochs=50, device='cuda', pretrained_path=None):
-    setup_logger("/root/autodl-tmp/logs_production")
+def train_end_to_end(model, dataloader, epochs=50, device='cuda', pretrained_path=None, save_dir="./checkpoints"):
+    setup_logger("./logs")
+    os.makedirs(save_dir, exist_ok=True)
 
     if pretrained_path and os.path.exists(pretrained_path):
         log(f">>> Loading pretrained weights from {pretrained_path}...")
@@ -187,7 +188,7 @@ def train_end_to_end(model, dataloader, epochs=50, device='cuda', pretrained_pat
     with torch.no_grad():
         for i, (x_i, x_t, x_c, _) in enumerate(tqdm(dataloader, desc="Extracting init features")):
             if i > 200: break
-            f = model.forward_features(x_i.to(device), x_t.to(device), x_c.to(device))
+            f = model.forward_features(x_i.to(device), x_c.to(device), x_t.to(device))
             z = F.normalize(model.projector(f), p=2, dim=1)
             init_features.append(z)
 
@@ -244,15 +245,16 @@ def train_end_to_end(model, dataloader, epochs=50, device='cuda', pretrained_pat
         log(f"Epoch {epoch} Completed. Avg Loss: {epoch_loss / len(dataloader):.5f}")
 
         if epoch % 10 == 0:
-            torch.save(model.state_dict(), f"/root/autodl-tmp/model_DEC_epoch{epoch}.pth")
+            torch.save(model.state_dict(), os.path.join(save_dir, f"model_DEC_epoch{epoch}.pth"))
 
     return model
 
 
 if __name__ == "__main__":
     config = {
-        "data_root": "../model_Predata/combined_3d_by_axis",
-        "pretrained_con_path": "/root/autodl-tmp/model_SM_2.pth",
+        "data_root": "../Predata/combined_3d_by_axis",
+        "pretrained_con_path": "./checkpoints/model_SM_2.pth",
+        "save_dir": "./checkpoints",
         "batch_size": 256,
         "epochs": 50,
         "seed": 42,
@@ -265,13 +267,13 @@ if __name__ == "__main__":
 
     model = SeismicMVCC_Pretrain(embed_dim=128, num_clusters=config["num_clusters"]).to(device)
 
-    print(">>> Phase 1: End-to-End Fine-Tuning")
+    print(">>> Phase 2: End-to-End Fine-Tuning")
     train_ds = SeismicDataset(config["data_root"], sampling_interval=4)
     train_dl = DataLoader(train_ds, batch_size=config["batch_size"], shuffle=True, num_workers=10, pin_memory=True)
 
     model = train_end_to_end(model, train_dl, epochs=config["epochs"], device=device,
-                             pretrained_path=config["pretrained_con_path"])
+                             pretrained_path=config["pretrained_con_path"], save_dir=config["save_dir"])
 
-    # 显式保存最终的权重供 plot.py 推理使用
-    torch.save(model.state_dict(), "/root/autodl-tmp/model_DEC_final.pth")
-    print(">>> Training complete. Model saved to /root/autodl-tmp/model_DEC_final.pth")
+    final_path = os.path.join(config["save_dir"], "model_DEC_final.pth")
+    torch.save(model.state_dict(), final_path)
+    print(f">>> Training complete. Model saved to {final_path}")

@@ -1,84 +1,96 @@
 # Seismic-MVCC
 
-**Open-source multi-view representation learning for unsupervised seismic facies analysis.**
+Official PyTorch implementation of:
 
-Seismic-MVCC is a PyTorch framework for learning seismic facies representations with little or no dense annotation. It is designed to make seismic interpretation research more reproducible and accessible, particularly in settings where labeled seismic data are expensive, scarce, or proprietary.
+**An End-to-End Multi-View Contrastive Clustering Framework for Unsupervised Seismic Facies Analysis**
 
-The framework combines multi-view contrastive learning, deep embedded clustering, lightweight StarBlocks, and global-local state-space modeling to capture both local geological structures and long-range stratigraphic dependencies.
+Zhiqiang Wang, Chengyun Song*, Long Han, Yaojun Wang
 
-## Why Seismic-MVCC?
+## Overview
 
-Seismic interpretation presents a difficult open-source machine-learning problem: seismic volumes are large, dense annotations require domain experts, and many industrial datasets and workflows are proprietary.
+Unsupervised seismic facies analysis characterizes lateral depositional variations directly from 3D seismic attributes without labeled training data. Existing unsupervised methods often inspect isolated traces or small local neighborhoods, missing broader structural context, or apply 3D convolutions to local 3D patches at high computational and memory cost. Furthermore, two-stage workflows that decouple feature extraction from post-hoc clustering can produce embeddings poorly aligned with cluster boundaries.
 
-Seismic-MVCC aims to provide a reproducible open implementation for researchers working on:
+To address these limitations, we propose an end-to-end **Multi-View Contrastive Clustering (MVCC)** framework:
 
-* unsupervised seismic facies analysis;
-* representation learning for seismic data;
-* annotation-efficient geological interpretation;
-* multi-view and contrastive learning;
-* state-space models for scientific imaging;
-* reproducible benchmarking of seismic ML methods.
+- **Multi-View Orthogonal Input Representation**: Extracts orthogonal inline, crossline, and time-slice patches ($32 \times 32$, with $2r_s + 1 = 5$ adjacent slices at $r_s = 2$) across $C = 10$ seismic attributes, preserving 3D structural information while avoiding dense 3D volumetric convolutions.
+- **Correlation-Aware Attribute Masking (CAM)**: Learns an adaptive attribute correlation matrix to suppress redundant seismic attributes during training and encourage balanced multi-attribute representations.
+- **StarBlock and GLSS2D Feature Encoding**: Combines Squeeze-and-Excitation (SE) channel recalibration, StarBlock local structural modeling, anisotropic Gaussian spatial attention, and Global-Local 2D Selective Scan (GLSS2D) state-space blocks to capture both local reflection details and broad spatial context with linear sequence complexity.
+- **Cross-View Transformer Fusion**: Uses a Transformer decoder to fuse vertical inline/crossline context with central time-slice tokens.
+- **Two-Stage End-to-End Contrastive Clustering**: Performs 50 epochs of spatial-translation contrastive pre-training with False-Negative Cancellation (FNC), followed by K-means cluster initialization and 50 epochs of joint contrastive learning, Deep Embedded Clustering (DEC), and entropy regularization.
 
-## Core Components
+![MVCC Architecture](./model2.png)
 
-* **Multi-View Contrastive Clustering (MVCC)** — learns consistent seismic representations from multiple transformed views.
-* **StarBlock Feature Extraction** — lightweight local geological feature modeling.
-* **GLSS2D** — global-local state-space modeling for long-range stratigraphic dependencies.
-* **Deep Embedded Clustering (DEC)** — progressively aligns learned features with facies clusters.
-* **End-to-End Training** — representation learning and clustering are optimized within a unified pipeline.
-* **Full-Section Inference** — produces full seismic facies maps and visualization results.
+![Dual-Stage Encoder](./encoder.png)
 
-## Project Goal
+## Repository Structure
 
-Our longer-term goal is to turn Seismic-MVCC from a research implementation into a reusable open-source toolkit for seismic representation learning, including reproducible experiments, standardized evaluation, tests, documentation, benchmark configurations, and extensible training/inference interfaces.
-
-
-# An End-to-End Multi-View Unsupervised Contrastive Learning Framework for Seismic Facies Analysis
-
-## 📖 Overview
-
-Unsupervised seismic facies analysis efficiently characterizes lateral reservoir distributions without the need for extensive annotations. However, existing methods often lack physically-informed architectures, resulting in inadequate reservoir representation and struggling to finely delineate complex sedimentary boundaries.
-
-To address this, we propose an end-to-end unsupervised Multi-View Contrastive Clustering (MVCC) framework. Driven by the massive data volumes typical of seismic exploration, our designed feature extractor synergizes **lightweight StarBlocks** with a **Global-Local State Space module (GLSS2D)** to model long-range stratigraphic dependencies. Ultimately, by integrating spatial translation contrastive learning and Deep Embedded Clustering (DEC), the framework achieves the progressive alignment of the feature space and classification boundaries.
-
-![模型图](https://github.com/Wangzq-A/Seismic-MVCC/blob/main/model2.png)
-![encoder](https://github.com/Wangzq-A/Seismic-MVCC/blob/main/encoder.png)
-## 🗂️ Repository Structure
-
-```
-├── model.py      # Core network architectures (SeismicStarViT, GLSS2D, CAM, etc.)
-├── train.py      # Data loading, Contrastive + DEC joint training engine
-├── plot.py       # Full-map inference and facies overlay visualization
-└── README.md     # Project documentation
+```text
+Seismic-MVCC/
+├── model2.png                                  # Overall MVCC framework diagram
+├── encoder.png                                 # Dual-stage encoder diagram
+├── README.md                                   # Project documentation
+└── Seismic-EtE-main/
+    ├── data/                                   # Place the 10 raw 3D seismic attribute (.dat) volumes here
+    ├── readme.md                               # Module-level documentation
+    └── mainCode/
+        ├── Predata/
+        │   └── Predata.py                      # Slice raw 3D volumes along inline, crossline, and time axes
+        └── Model/
+            ├── model.py                        # Core architecture (CAM, StarBlock, GLSS2D, Transformer fusion, DEC head)
+            ├── PreTrain.py                     # Stage 1: Contrastive pre-training with FNC (50 epochs)
+            ├── EteTrain.py                     # Stage 2: K-means initialization + joint contrastive & DEC training (50 epochs)
+            └── plot.py                         # Full-section inference (stride = 1) and facies overlay plotting
 ```
 
+## Installation & Dependencies
 
+Python 3.10+ and PyTorch 2.0+ (with CUDA recommended) are required. Experiments in the paper were conducted on a single NVIDIA Tesla V100 GPU (~7.0 GB peak memory, ~2 h total training time on the Waka-3D survey).
 
-## ⚙️ Installation & Dependencies
-
-Ensure you have Python 3.12+ and PyTorch 2.8+ installed.
-
-```
+```bash
 # Core dependencies
-pip install torch torchvision numpy scipy matplotlib tqdm
+pip install torch torchvision numpy scipy matplotlib tqdm kmeans-pytorch
 
-# (Recommended) Install Mamba for fast State Space Modeling
-# If not installed, the code will automatically fallback to a standard PyTorch implementation (slower).
+# Optional (recommended on CUDA GPUs for fast selective scan)
+# If mamba-ssm is not installed, model.py automatically falls back to a pure PyTorch SS2D implementation.
 pip install causal-conv1d>=1.2.0
 pip install mamba-ssm
 ```
 
-🚀 Usage
-Run in order
+## Data Preparation
+
+Place the 10 float32 binary seismic attribute volumes (shape `576 x 1767 x 21` for the Waka-3D Canterbury Basin benchmark) in `Seismic-EtE-main/data/` as `.dat` files, then run the axis-slicing preprocessor:
+
+```bash
+cd Seismic-EtE-main/mainCode/Predata
+python Predata.py
 ```
-python Seismic-EtE-main/mainCode/Model/Predata.py
+
+This generates memory-mapped slice files under `Seismic-EtE-main/mainCode/Predata/combined_3d_by_axis/` (`axis_0`, `axis_1`, and `axis_2`).
+
+## Usage
+
+Run the training and inference scripts sequentially from `Seismic-EtE-main/mainCode/Model`:
+
+```bash
+cd Seismic-EtE-main/mainCode/Model
+
+# 1. Stage 1: Contrastive pre-training (50 epochs, saves ./checkpoints/model_SM_2.pth)
+python PreTrain.py
+
+# 2. Stage 2: K-means initialization + end-to-end contrastive & DEC fine-tuning (50 epochs, saves ./checkpoints/model_DEC_final.pth)
+python EteTrain.py
+
+# 3. Full-map inference (stride = 1) and facies overlay visualization (saves ./outputs/paper_overlay_ETE.png)
+python plot.py
 ```
-```
-python Seismic-EtE-main/mainCode/Model/Pretrain.py
-```
-```
-python Seismic-EtE-main/mainCode/Model/Etetrain.py
-```
-```
-python Seismic-EtE-main/mainCode/Model/plot.py
-```
+
+## Key Hyperparameters (Paper Defaults)
+
+| Stage / Module | Parameter | Value |
+| :--- | :--- | :--- |
+| Input Volume (Waka-3D) | Dimensions ($N_{il} \times N_{xl} \times N_t$, $C$) | $1767 \times 576 \times 21$, $C = 10$ |
+| Multi-View Slicing | Patch size / adjacent slices ($r_s = 2$) | $32 \times 32$ / $5$ slices per view |
+| CAM | Embedding dim $d$, threshold $\tau$, slope $\beta$, decay $\lambda_{\text{decay}}$ | $16$, $0.85$, $20.0$, $0.2$ |
+| Stage 1 (`PreTrain.py`) | Epochs, batch size, optimizer, LR | $50$, $256$, AdamW, $3\times 10^{-4}$ (cosine) |
+| Stage 2 (`EteTrain.py`) | Epochs, clusters $K$, encoder LR / center LR, $\alpha_{\text{clu}}$, $\lambda_{\text{ent}}$ | $50$, $4$, $1\times 10^{-5}$ / $1\times 10^{-4}$, $15.0$, $0.1$ |
+| Training / Inference Stride | Sampling interval | $4$ (training) / $1$ (inference) |
